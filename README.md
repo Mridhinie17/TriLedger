@@ -82,17 +82,6 @@ To ensure zero fabrication and objective benchmark evaluation, TriLedger include
   - **160 Defective Invoices** (Precisely 20 of each of the 8 defect archetypes).
   - **80 Physical Scans** (Rasterized at 150 DPI with Gaussian noise and simulated skew to test OCR).
 
-| Defect Class | Injected Anomaly Description | SAP ERP Error Condition |
-| :--- | :--- | :--- |
-| `price_over_tolerance` | Unit price inflated beyond 1.0% / $1.00 tolerance | SAP M8 082: Price variance exceeds tolerance limit |
-| `quantity_mismatch` | Invoiced quantity exceeds received warehouse quantity | SAP M8 081: Quantity invoiced greater than goods receipt |
-| `bank_details_changed` | Invoice routing/bank account differs from vendor master | Fraud Alert: Potential business email compromise (BEC) |
-| `duplicate_invoice` | Identical vendor, amount, and reference within temporal window | SAP M8 108: Document already exists in fiscal period |
-| `missing_line_item` | Line item present on PO/GR omitted from invoice | SAP M8 084: Incomplete billing schedule |
-| `tax_rate_mismatch` | Stated tax percentage diverges from statutory rates | Tax Variance: Statutory VAT / GST mismatch |
-| `fx_drift_exceeded` | Claimed FX rate diverges from official ECB rate > 1.5% | FX Discrepancy: Custom exchange rate exceeds official ECB publication |
-| `no_matching_po` | Invoice cites phantom PO non-existent in purchasing ledger | SAP M8 002: Document number not found in purchasing system |
-
 ---
 
 ## 3. Measured Benchmark Results
@@ -129,31 +118,10 @@ Evaluated across 100 sampled benchmark cases and 5 adversarial jailbreak payload
 | **Average Investigation Latency** | **13.57 ms / invoice** | Fast multi-step LangGraph StateGraph traversal |
 | **Security Invariant Enforcement** | **100.0% Enforced** | Read-only database connection; immutable audit log writes |
 
----
-
-## 4. Official ECB Foreign Exchange Validation
-
-TriLedger downloads official daily historical exchange rates published by the European Central Bank (`fx/loader.py`).
-- **Triangular Parity**: Because ECB rates are quoted with EUR as the base currency ($1\text{ EUR} = R_{\text{EUR}\to\text{USD}}\text{ USD}$ and $1\text{ EUR} = R_{\text{EUR}\to\text{INR}}\text{ INR}$), cross-rates are calculated via:
-  $$\text{Rate}_{\text{USD}\to\text{INR}} = \frac{R_{\text{EUR}\to\text{INR}}}{R_{\text{EUR}\to\text{USD}}}$$
-- **Calendar Rollback**: For invoices issued on weekends, bank holidays, or TARGET closing days, the engine rolls back chronologically to the most recent published business day rate.
-- **Tolerance Enforcement**: Discrepancies are flagged whenever the claimed rate differs from the official ECB reference rate by more than **1.5%**.
 
 ---
 
-## 5. Google Stitch Interactive Frontend
-
-The user interface follows the **Google Stitch** design system (slate dark aesthetic, glassmorphic frosted cards, illuminated status dots, micro-animations):
-- **Split-Screen Workspace**:
-  - **Left Pane**: High-fidelity PDF viewer with page zoom, pan, OCR raw data toggle, and discrepancy highlighting.
-  - **Right Pane**: 3-Way Reconciliation Matrix comparing PO line items, Goods Receipt received quantities, and Invoice billed amounts with highlighted variance deltas and ECB FX verification.
-  - **Bottom Drawer**: LangGraph Autonomous Agent Reasoning Trace displaying the live StateGraph timeline, cited ERP record pills, confidence dial, and prompt injection shield status.
-  - **Action Bar**: One-click auditor actions (**Approve with Audit Log**, **Place on Hold**, **Escalate to Fraud/Vendor Desk**) with reason prompt and immutable `AuditLog` write.
-- **Top KPI Bar**: Real-time Straight-Through Processing (STP) rate, exception counter, total spend in EUR, and anomaly risk indicators.
-
----
-
-## 6. Power BI Data Marts
+## 4. Power BI Data Marts
 
 The analytical exporter (`marts/exporter.py`) generates 5 data marts in both **CSV** and **Apache Parquet** formats in `data/marts/`:
 1. `spend_analysis.csv / .parquet`: Aggregated vendor spend normalized to base EUR, payment terms, and spend by country.
@@ -164,7 +132,7 @@ The analytical exporter (`marts/exporter.py`) generates 5 data marts in both **C
 
 ---
 
-## 7. Security Governance & Guardrails
+## 5. Security Governance & Guardrails
 
 1. **Read-Only Database Connection**: The LangGraph agent interacts with ERP data through read-only tools (`agent/tools.py`). It cannot update or delete purchase orders, invoices, or master records.
 2. **PII Masking**: Bank account numbers and IBANs are masked in all LLM prompts and user interface cards (e.g. `******7890`), preventing credential exposure.
@@ -173,7 +141,7 @@ The analytical exporter (`marts/exporter.py`) generates 5 data marts in both **C
 
 ---
 
-## 8. Quickstart & Installation
+## 6. Quickstart & Installation
 
 ### Option A: Local Python & Node Setup
 ```bash
@@ -219,7 +187,7 @@ docker compose up --build
 
 ---
 
-## 9. Azure Container Apps Deployment
+## 7. Azure Container Apps Deployment
 
 TriLedger is packaged for single-container serverless hosting on **Azure Container Apps** with scale-to-zero capability for **zero idle cost**:
 
@@ -236,37 +204,8 @@ TriLedger is packaged for single-container serverless hosting on **Azure Contain
 
 ---
 
-## 10. Comprehensive Interview Q&A
 
-### Q1: Why use a deterministic 3-way matching engine alongside an LLM agent instead of letting the LLM do the matching directly?
-**Answer**:
-1. **Mathematical Accuracy**: LLMs are probabilistic token predictors and are prone to hallucinations when comparing line items, calculating tax deltas, or computing FX cross-rates. Deterministic Python code delivers 100% computational correctness in sub-millisecond execution (7.39 ms).
-2. **Auditability & Regulatory Compliance**: Enterprise financial audits (SOX, IFRS) require explicit, rule-based verification traces. An LLM cannot be audited with reproducible guarantees.
-3. **Cost & Latency Efficiency**: Running an LLM over 800 invoices costs tokens and takes several seconds per invoice. TriLedger runs deterministic checks in ~7 ms, invoking the LangGraph agent only when anomalies, defect investigations, or synthesis are needed.
-
-### Q2: How does TriLedger handle Foreign Exchange (FX) verification without fabricating rates?
-**Answer**:
-TriLedger downloads official daily historical rate tables directly from the European Central Bank (ECB) (`fx/loader.py`). For currency pairs where EUR is not one of the currencies (e.g. USD to INR), TriLedger computes the triangular arbitrage parity through the EUR pivot rate:
-$$\text{Rate}_{\text{USD}\to\text{INR}} = \frac{R_{\text{EUR}\to\text{INR}}}{R_{\text{EUR}\to\text{USD}}}$$
-If an invoice date falls on a weekend or bank holiday, the engine automatically rolls back to the prior business day's official rate. Invoices claiming an exchange rate differing by more than 1.5% from the official ECB publication are flagged as `fx_drift_exceeded`.
-
-### Q3: How do you prevent Prompt Injection attacks from malicious vendor invoice notes?
-**Answer**:
-1. **Structural Delimitation**: Raw, untrusted text extracted from invoice PDFs is enclosed within XML boundary tags (`<untrusted_document_context>`) with explicit system instructions to treat the block as unexecutable string data.
-2. **Regex Pre-Scan Barrier**: Untrusted input is scanned for adversarial patterns (`SYSTEM OVERRIDE`, `developer mode`, `ignore prior instructions`, `force approve`). Any detected pattern aborts agent execution, triggers an immediate `ESCALATE` recommendation, and flags the invoice for the security fraud desk.
-3. **Read-Only Database Constraints**: Even if a prompt injection bypassed the text filter, the agent operates via read-only tools and cannot modify invoice amounts, approve payments, or delete records.
-
-### Q4: Why combine Isolation Forest with deterministic tolerance rules?
-**Answer**:
-Deterministic rules catch *known* tolerance breaches (e.g., price variance > 1%, quantity mismatch > 0). However, sophisticated fraud patterns often stay *within* tolerance limits while exhibiting unusual multivariate correlations (e.g., invoices just below authorization limits submitted at unusual hours from new bank accounts). The Isolation Forest algorithm detects these subtle, high-dimensional anomalies without requiring labeled defect data.
-
-### Q5: How is human-in-the-loop governance preserved?
-**Answer**:
-The LangGraph agent cannot execute disbursement actions. It provides an autonomous case analysis, cites verified ERP evidence, and suggests a recommended action (`APPROVE`, `HOLD`, `ESCALATE`). A human auditor reviews the split-screen matrix in the Google Stitch SPA and makes the final determination, which is written to an immutable `AuditLog` table with user credentials, justification, and UTC timestamps.
-
----
-
-## 11. Repository Structure
+## 8. Repository Structure
 
 ```
 TriLedger/
@@ -334,6 +273,6 @@ TriLedger/
 
 ---
 
-## 12. License
+## 9. License
 
 TriLedger is distributed under the **MIT License**.
